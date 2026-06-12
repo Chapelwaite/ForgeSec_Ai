@@ -1,0 +1,656 @@
+// ForgeSec AI — Prisma schema
+// PostgreSQL. Every tenant-scoped row carries a workspaceId; the backend
+// enforces that callers may only touch rows inside a workspace they belong to.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// Enums
+// ----------------------------------------------------------------------------
+
+enum Role {
+  OWNER
+  ADMIN
+  ENGINEER
+  VIEWER
+}
+
+enum ProjectSourceType {
+  ZIP_UPLOAD
+  GITHUB
+  SAMPLE_TARGET
+  MANUAL
+}
+
+enum ProjectStatus {
+  IMPORTING
+  READY
+  FAILED
+  ARCHIVED
+}
+
+enum DataModelSource {
+  PRISMA
+  MONGOOSE
+  SEQUELIZE
+  UNKNOWN
+}
+
+enum ScanType {
+  FULL
+  SAST
+  DAST
+  IAST
+  DEPENDENCY
+  CONFIG
+  AUTHZ
+  PATCH_VALIDATION
+}
+
+enum ScanStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum FindingCategory {
+  AUTHENTICATION
+  SESSION_MANAGEMENT
+  ACCESS_CONTROL
+  INPUT_VALIDATION
+  API_SECURITY
+  SECRETS
+  DEPENDENCIES
+  CONFIGURATION
+  ERROR_HANDLING
+  BUSINESS_LOGIC
+  DATA_EXPOSURE
+  INFRASTRUCTURE
+}
+
+enum Severity {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum Confidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum FindingStatus {
+  OPEN
+  TRIAGED
+  FIX_IN_PROGRESS
+  FIXED
+  ACCEPTED_RISK
+  FALSE_POSITIVE
+}
+
+enum TestFramework {
+  JEST
+  VITEST
+  PLAYWRIGHT
+  SUPERTEST
+  UNKNOWN
+}
+
+enum TestStatus {
+  GENERATED
+  APPLIED
+  PASSED
+  FAILED
+  SKIPPED
+}
+
+enum PatchStatus {
+  SUGGESTED
+  APPLIED
+  REJECTED
+  NEEDS_REVIEW
+}
+
+enum SandboxStatus {
+  PREPARING
+  INSTALLING
+  MIGRATING
+  STARTING
+  RUNNING
+  STOPPED
+  FAILED
+}
+
+enum DependencyIssueType {
+  OUTDATED
+  KNOWN_VULNERABILITY
+  SUSPICIOUS_SCRIPT
+  MISSING_LOCKFILE
+  RISKY_PACKAGE
+}
+
+enum SecretStatus {
+  OPEN
+  FIXED
+  FALSE_POSITIVE
+  ACCEPTED_RISK
+}
+
+enum ReportType {
+  PDF
+  JSON
+  SARIF
+  CSV
+}
+
+enum ReportStatus {
+  GENERATING
+  READY
+  FAILED
+}
+
+// ----------------------------------------------------------------------------
+// Identity & tenancy
+// ----------------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(cuid())
+  fullName     String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships   WorkspaceMember[]
+  createdProjects Project[]       @relation("ProjectCreatedBy")
+  createdScans  Scan[]            @relation("ScanCreatedBy")
+  findingEvents FindingEvent[]
+  auditLogs     AuditLog[]
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members         WorkspaceMember[]
+  projects        Project[]
+  projectFiles    ProjectFile[]
+  routeMaps       RouteMap[]
+  dataModels      DataModel[]
+  scans           Scan[]
+  scanJobs        ScanJob[]
+  findings        Finding[]
+  findingEvents   FindingEvent[]
+  generatedTests  GeneratedTest[]
+  patchSuggestions PatchSuggestion[]
+  runtimeTraces   RuntimeTrace[]
+  sandboxRuns     SandboxRun[]
+  dependencyIssues DependencyIssue[]
+  secretFindings  SecretFinding[]
+  reports         Report[]
+  auditLogs       AuditLog[]
+  setting         WorkspaceSetting?
+}
+
+model WorkspaceMember {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        Role     @default(OWNER)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+// ----------------------------------------------------------------------------
+// Projects & imported source
+// ----------------------------------------------------------------------------
+
+model Project {
+  id             String            @id @default(cuid())
+  workspaceId    String
+  name           String
+  slug           String
+  description    String?
+  sourceType     ProjectSourceType @default(MANUAL)
+  repoUrl        String?
+  githubOwner    String?
+  githubRepo     String?
+  githubBranch   String?
+  localPath      String?
+  detectedStack  Json?
+  status         ProjectStatus     @default(IMPORTING)
+  lastImportedAt DateTime?
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  files            ProjectFile[]
+  routeMaps        RouteMap[]
+  dataModels       DataModel[]
+  scans            Scan[]
+  scanJobs         ScanJob[]
+  findings         Finding[]
+  generatedTests   GeneratedTest[]
+  patchSuggestions PatchSuggestion[]
+  runtimeTraces    RuntimeTrace[]
+  sandboxRuns      SandboxRun[]
+  dependencyIssues DependencyIssue[]
+  secretFindings   SecretFinding[]
+  reports          Report[]
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId])
+}
+
+model ProjectFile {
+  id          String   @id @default(cuid())
+  workspaceId String
+  projectId   String
+  path        String
+  language    String?
+  sizeBytes   Int
+  hash        String
+  isAnalyzed  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+model RouteMap {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  projectId        String
+  method           String
+  path             String
+  filePath         String?
+  handlerName      String?
+  controllerName   String?
+  middleware       Json?
+  authEvidence     Json?
+  roleEvidence     Json?
+  ownershipEvidence Json?
+  riskFlags        Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  findings  Finding[]
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+model DataModel {
+  id              String          @id @default(cuid())
+  workspaceId     String
+  projectId       String
+  name            String
+  source          DataModelSource @default(UNKNOWN)
+  filePath        String?
+  fields          Json?
+  relations       Json?
+  ownershipFields Json?
+  sensitiveFields Json?
+  createdAt       DateTime        @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+// ----------------------------------------------------------------------------
+// Scans & jobs
+// ----------------------------------------------------------------------------
+
+model Scan {
+  id           String     @id @default(cuid())
+  workspaceId  String
+  projectId    String
+  scanNumber   Int        @default(1)
+  type         ScanType   @default(FULL)
+  status       ScanStatus @default(QUEUED)
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  summary      Json?
+  riskScore    Int        @default(0)
+  weakestArea  String?
+  errorMessage String?
+  createdById  String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation("ScanCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  jobs             ScanJob[]
+  findings         Finding[]
+  generatedTests   GeneratedTest[]
+  runtimeTraces    RuntimeTrace[]
+  sandboxRuns      SandboxRun[]
+  dependencyIssues DependencyIssue[]
+  secretFindings   SecretFinding[]
+  reports          Report[]
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+model ScanJob {
+  id          String    @id @default(cuid())
+  workspaceId String
+  projectId   String
+  scanId      String
+  queueJobId  String?
+  name        String
+  status      JobStatus @default(QUEUED)
+  progress    Int       @default(0)
+  logs        Json?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scan      Scan      @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@index([scanId])
+  @@index([workspaceId])
+}
+
+// ----------------------------------------------------------------------------
+// Findings
+// ----------------------------------------------------------------------------
+
+model Finding {
+  id                 String          @id @default(cuid())
+  workspaceId        String
+  projectId          String
+  scanId             String?
+  title              String
+  description        String
+  category           FindingCategory
+  severity           Severity
+  confidence         Confidence
+  status             FindingStatus   @default(OPEN)
+  affectedRouteId    String?
+  affectedFilePath   String?
+  affectedCodeSnippet String?
+  evidence           Json?
+  impact             String
+  remediation        String
+  owaspMapping       Json?
+  asvsMapping        Json?
+  cwe                String?
+  fingerprint        String
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scan           Scan?            @relation(fields: [scanId], references: [id], onDelete: SetNull)
+  affectedRoute  RouteMap?        @relation(fields: [affectedRouteId], references: [id], onDelete: SetNull)
+  events         FindingEvent[]
+  generatedTests GeneratedTest[]
+  patchSuggestions PatchSuggestion[]
+
+  @@unique([workspaceId, fingerprint])
+  @@index([projectId])
+  @@index([workspaceId])
+  @@index([scanId])
+}
+
+model FindingEvent {
+  id          String   @id @default(cuid())
+  workspaceId String
+  findingId   String
+  userId      String?
+  type        String
+  message     String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  finding   Finding   @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([findingId])
+}
+
+// ----------------------------------------------------------------------------
+// Tests & patches
+// ----------------------------------------------------------------------------
+
+model GeneratedTest {
+  id          String        @id @default(cuid())
+  workspaceId String
+  projectId   String
+  findingId   String?
+  scanId      String?
+  testName    String
+  framework   TestFramework @default(UNKNOWN)
+  filePath    String
+  content     String
+  status      TestStatus    @default(GENERATED)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  finding   Finding?  @relation(fields: [findingId], references: [id], onDelete: SetNull)
+  scan      Scan?     @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+model PatchSuggestion {
+  id            String      @id @default(cuid())
+  workspaceId   String
+  projectId     String
+  findingId     String
+  title         String
+  description   String
+  filePath      String
+  beforeSnippet String?
+  afterSnippet  String
+  unifiedDiff   String?
+  status        PatchStatus @default(SUGGESTED)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  finding   Finding   @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+// ----------------------------------------------------------------------------
+// Runtime / sandbox evidence
+// ----------------------------------------------------------------------------
+
+model RuntimeTrace {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  projectId    String
+  scanId       String?
+  method       String
+  path         String
+  statusCode   Int?
+  authDetected Boolean  @default(false)
+  roleDetected String?
+  responseKeys Json?
+  sensitiveKeys Json?
+  durationMs   Int?
+  errorMessage String?
+  createdAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scan      Scan?     @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+model SandboxRun {
+  id          String        @id @default(cuid())
+  workspaceId String
+  projectId   String
+  scanId      String?
+  status      SandboxStatus @default(PREPARING)
+  containerId String?
+  baseUrl     String?
+  logs        Json?
+  startedAt   DateTime?
+  stoppedAt   DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scan      Scan?     @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+model DependencyIssue {
+  id               String              @id @default(cuid())
+  workspaceId      String
+  projectId        String
+  scanId           String?
+  packageName      String
+  installedVersion String?
+  issueType        DependencyIssueType
+  severity         Severity
+  description      String
+  remediation      String
+  evidence         Json?
+  createdAt        DateTime            @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scan      Scan?     @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+model SecretFinding {
+  id          String       @id @default(cuid())
+  workspaceId String
+  projectId   String
+  scanId      String?
+  filePath    String
+  secretType  String
+  maskedValue String
+  lineNumber  Int?
+  severity    Severity
+  status      SecretStatus @default(OPEN)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scan      Scan?     @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+// ----------------------------------------------------------------------------
+// Reports, audit & settings
+// ----------------------------------------------------------------------------
+
+model Report {
+  id          String       @id @default(cuid())
+  workspaceId String
+  projectId   String
+  scanId      String?
+  type        ReportType
+  filePath    String?
+  status      ReportStatus @default(GENERATING)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scan      Scan?     @relation(fields: [scanId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([workspaceId])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String?
+  action      String
+  entityType  String?
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+}
+
+model WorkspaceSetting {
+  id                     String   @id @default(cuid())
+  workspaceId            String   @unique
+  safeMode               Boolean  @default(true)
+  allowSandboxExecution  Boolean  @default(true)
+  allowPatchGeneration   Boolean  @default(true)
+  allowReportGeneration  Boolean  @default(true)
+  maxScanDepth           Int      @default(3)
+  maxRequestsPerScan     Int      @default(200)
+  maxScanDurationMinutes Int      @default(20)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}

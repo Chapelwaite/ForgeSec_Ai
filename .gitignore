@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build output
+dist/
+build/
+.next/
+coverage/
+
+# Env
+.env
+.env.local
+.env.*.local
+*.env
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Runtime storage (user-imported code, sandboxes, generated reports)
+server/storage/uploads/*
+server/storage/repos/*
+server/storage/sandboxes/*
+server/storage/reports/*
+!server/storage/uploads/.gitkeep
+!server/storage/repos/.gitkeep
+!server/storage/sandboxes/.gitkeep
+!server/storage/reports/.gitkeep
+
+# Prisma
+server/prisma/dev.db
+server/prisma/*.db-journal
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Misc
+*.tgz
+.cache/

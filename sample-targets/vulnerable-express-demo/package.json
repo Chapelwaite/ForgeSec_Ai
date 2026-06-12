@@ -1,0 +1,23 @@
+{
+  "name": "vulnerable-express-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Intentionally-vulnerable local sample target for ForgeSec AI defensive scanning. NOT for production.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "seed": "node prisma/seed.js",
+    "db:push": "prisma db push",
+    "prisma:generate": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.18.0",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2"
+  },
+  "devDependencies": {
+    "prisma": "^5.18.0"
+  }
+}

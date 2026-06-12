@@ -1,0 +1,42 @@
+// Sample target schema — SQLite so ForgeSec's sandbox can run it with no
+// external database. Intentionally simple.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id
+  email        String    @unique
+  fullName     String
+  role         String    @default("USER") // USER | ADMIN
+  // NOTE (intentional demo): passwordHash is a sensitive field that some
+  // routes leak. ForgeSec should flag responses exposing it.
+  passwordHash String
+  createdAt    DateTime  @default(now())
+
+  invoices Invoice[]
+  projects Project[]
+}
+
+model Invoice {
+  id        String   @id
+  amount    Int
+  // ownership field — ForgeSec maps this as an ownership column.
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Project {
+  id        String   @id
+  name      String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
